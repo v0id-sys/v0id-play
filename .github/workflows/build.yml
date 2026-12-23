@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ipa-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 # A complete IPA cache is scoped by the checked-out tree and build environment.
 # Native libraries and runtime components have separate source/SDK caches.
@@ -91,10 +91,10 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: 3
 
   fex:
-    needs: plan
+    needs: [plan, llvm]
     if: needs.plan.outputs.reuse != 'true'
     runs-on: xcode-27
     env:
@@ -135,10 +135,10 @@ jobs:
             !FEX/build-ios/**/*.o
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: 3
 
   i386:
-    needs: plan
+    needs: [plan, fex]
     if: needs.plan.outputs.reuse != 'true'
     runs-on: xcode-27
     env:
@@ -189,15 +189,16 @@ jobs:
           path: app/Madeira/i386-windows
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: 3
 
   runtime:
-    needs: [plan, llvm]
+    needs: [plan, llvm, i386]
     if: needs.plan.outputs.reuse != 'true'
     runs-on: xcode-27
     timeout-minutes: 360
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         component: [dock, windows, moltenvk, zink, mesa-d3d12, vulkan-pe, kosmickrisp]
     env:
@@ -238,7 +239,7 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: 3
 
   app:
     needs: [plan, llvm, fex, i386, runtime]
