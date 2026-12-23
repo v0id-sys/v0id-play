@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pin phone-only JIT to the ARES local responder and existing in-process helper."""
+"""Use the ARES WireGuard route with the built-in helper or opt-in StikDebug."""
 from pathlib import Path
 import sys
 root=Path(sys.argv[1]).resolve()
@@ -17,32 +17,69 @@ def section(s, start, end, new):
     return s[:a]+new+s[b:]
 
 def network(s):
+    s=section(s,'// Getting this device', 'import Darwin', '// ARES checks its WireGuard route before invoking the built-in helper.\n\n')
     s=replace(s,'address.hasPrefix("10.7.")','address == "10.7.0.10"')
-    s=replace(s,'another VPN, not LocalDevVPN','another tunnel, not ARES-Loopback')
+    # Checking an unrelated lockdownd socket used to prevent either pairing method
+    # from starting. Query the route without sending data. Only the actual helper
+    # or StikDebug can decide whether the pairing session succeeds.
+    s=section(s,'/// Whether LocalDevVPN', '    struct Route {', """/// ARES only checks the local VPN path. The debugger authenticates the peer.
+enum LoopbackProbe {
+    static let address = "10.7.0.1"
+    static let port: UInt16 = 49152 // Route lookup only. No UDP payload is sent.
+
+""")
+    s=replace(s,"LocalDevVPN's own tunnel: a VPN interface whose address is in its 10.7.0.0/16.","Local interface assigned by the exported ARES profile.")
+    s=section(s,'    /// Blocks for at most','    static var vpnInterfaceUp:', """
+    static func routeFailure(_ path: Route?) -> String? {
+        guard let path else {
+            return "No local route. Check that WireGuard is still active after changing networks."
+        }
+        guard path.isVPN else {
+            return "The debugger address is outside the VPN. Check ARES-Loopback and Allowed IPs 10.7.0.1/32."
+        }
+        guard path.isLocalDevVPN else {
+            return "Another VPN address is in use. Select ARES-Loopback with address 10.7.0.10."
+        }
+        return nil
+    }
+
+""")
     s=replace(s,'@Published var enabled = MadeiraConfig.flag("MADEIRA_JIT_SHORTCUT", fallback: false)', '@Published var enabled = false')
     return s
 edit('JITNetwork.swift',network)
 edit('JITPairing.swift',lambda s:replace(s,'static let hostName = "Madeira"','static let hostName = "ARES"'))
 def coordinator(s):
-    s=section(s,'        method = UserDefaults.standard.string(forKey: "madeiraJITMethod")','    func refreshPairingStatus()', '''        method = .builtIn
+    s=section(s,'        method = UserDefaults.standard.string(forKey: "madeiraJITMethod")','    func refreshPairingStatus()', '''        method = UserDefaults.standard.string(forKey: "madeiraJITMethod") == JITMethod.stikDebug.rawValue ? .stikDebug : .builtIn
     }
 
-    var resolvedMethod: JITMethod { .builtIn }
+    var resolvedMethod: JITMethod { method == .stikDebug ? .stikDebug : .builtIn }
 
     var automaticDescription: String { "ARES automatically uses its built-in debugger." }
 
 ''')
-    s=section(s,'    private func ensureLoopback(then proceed:', '    private func enableResolved', '''    private func ensureLoopback(then proceed: @escaping (Bool) -> Void, stopped: @escaping (String) -> Void) {
-        guard AresLoopback.shared.start() else {
-            stopped("ARES could not start its local responder. Reopen ARES and try again.")
+    s=section(s,'    /// LocalDevVPN\'s loopback first (', '    private func enableResolved', '''    private var lastLoopbackFailure: String?
+
+    func clearPreviousLoopbackFailure() {
+        if let old = lastLoopbackFailure, error == old { error = nil }
+        lastLoopbackFailure = nil
+    }
+
+    private func ensureLoopback(then proceed: @escaping (Bool) -> Void, stopped: @escaping (String) -> Void) {
+        // The selected external app manages its own network and pairing.
+        // Preserve the local responder but do not pass it pairing credentials.
+        if resolvedMethod == .stikDebug {
+            let local = AresLoopback.shared
+            guard local.start() else { stopped(local.status); return }
+            proceed(false)
             return
         }
         status = "Checking ARES-Loopback…"
-        LoopbackProbe.waitUntilReachable(within: 5) { [weak self] probe in
-            self?.loopbackAnswered = probe.reachable
-            guard probe.reachable else {
+        AresLoopback.shared.checkRoute { [weak self] failure in
+            self?.lastLoopbackFailure = failure
+            self?.loopbackAnswered = failure == nil ? nil : false
+            if let failure {
                 self?.showSetup = true
-                stopped("Turn on ARES-Loopback in WireGuard, then return to ARES.")
+                stopped(failure)
                 return
             }
             proceed(false)
@@ -52,33 +89,38 @@ def coordinator(s):
     func connectWithShortcut() { showSetup = true }
 
 ''')
-    s=section(s,'        switch resolvedMethod {','    func importPairingFile', '''        guard JITPairingFileStore.isImported else {
-            let message = "Pair this iPhone in ARES to finish JIT setup."
-            error = message
-            showSetup = true
+    # Keep upstream's StikDebug handoff. Never silently change methods.
+    s=replace(s,'Pair this device or import its pairing file to finish Built-in StikJIT setup.', 'Pair this iPhone in ARES to finish JIT setup.')
+    s=section(s,'        ensureLoopback(then: { [weak self] restoreOnFailure in', '    private var lastLoopbackFailure:', """
+        busy = true
+        ensureLoopback(then: { [weak self] _ in
+            guard let self else { return }
+            self.busy = false
+            self.status = nil
+            self.enableResolved(completion)
+        }, stopped: { [weak self] message in
+            self?.busy = false
+            self?.status = nil
+            self?.error = message
             completion(.failure(CoordinatorError.setupRequired(message)))
-            return
-        }
-        enableBuiltIn(completion: completion)
+        })
     }
 
-''')
+""")
     s=replace(s,'        status = L("Checking LocalDevVPN and the Developer Disk Image…")\n        MadeiraBuiltInJIT.send(.prepare(pairingData: pairing)) { [weak self] result in','''        status = "Checking the local connection and Developer Disk Image…"
-        guard AresLoopback.shared.start() else {
-            busy = false
-            error = "Could not start the ARES local responder."
-            return
-        }
-        LoopbackProbe.waitUntilReachable(within: 5) { [weak self] probe in
+        AresLoopback.shared.checkRoute { [weak self] failure in
             guard let self else { return }
-            guard probe.reachable else {
+            lastLoopbackFailure = failure
+            loopbackAnswered = failure == nil ? nil : false
+            if let failure {
                 busy = false
-                error = "Connect ARES-Loopback in WireGuard and return."
+                status = nil
+                error = failure
                 return
             }
             MadeiraBuiltInJIT.send(.prepare(pairingData: pairing)) { [weak self] result in''')
     s=replace(s,'    func enableBuiltIn(completion:', '    }\n\n    func enableBuiltIn(completion:')
-    # No reachable external debugger or shortcut links.
+    # Keep system shortcuts disabled. External debugging is an explicit choice.
     s=section(s,'enum LocalDevVPN {','/// The fix a JIT connection problem', '''enum LocalDevVPN {
     static let appStore = URL(string: "https://apps.apple.com/app/wireguard/id1441195209")!
     static var isInstalled: Bool { false }
@@ -101,7 +143,7 @@ def coordinator(s):
     @ObservedObject private var onboarding = OnboardingModel.shared
     var body: some View {
         Section("JIT") {
-            LabeledContent("Mode", value: "Automatic · built-in debugger")
+            LabeledContent("Mode", value: coordinator.resolvedMethod.title)
             LabeledContent("Memory+", value: EntitlementStatus.check().increasedMemory ? "Granted" : "Not granted")
             Button("JIT setup") { coordinator.showSetup = true }
             if onboarding.available { Button("Run setup again") { onboarding.rerun() } }
@@ -111,10 +153,21 @@ def coordinator(s):
 
 ''')
     s=section(s,'                Section {\n                    Picker("Method"','                if coordinator.busy {','''                Section {
-                    LabeledContent("Debugger", value: MadeiraBuiltInJIT.isAvailable ? "Built in" : "Helper missing")
+                    Picker("Debugger", selection: $coordinator.method) {
+                        Text("Built-in").tag(JITMethod.builtIn)
+                        Text("StikDebug").tag(JITMethod.stikDebug)
+                    }
+                    .disabled(coordinator.busy)
+                    if coordinator.resolvedMethod == .stikDebug {
+                        Text("Enable JIT opens StikDebug with the bundled ARES script. StikDebug uses its own pairing.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        LabeledContent("Helper", value: MadeiraBuiltInJIT.isAvailable ? "Installed" : "Missing")
+                    }
                     LabeledContent("Memory+", value: EntitlementStatus.check().increasedMemory ? "Granted" : "Not granted")
                     AresLoopbackSetup()
                 }
+                if coordinator.resolvedMethod == .builtIn {
                 Section("Pair this iPhone") {
                     LabeledContent("Pairing", value: pairingLabel)
                     if OnDevicePairing.isSupported {
@@ -126,14 +179,18 @@ def coordinator(s):
                 Section {
                     Button("Check setup") { coordinator.prepareBuiltIn() }
                         .disabled(coordinator.busy || !coordinator.pairingImported)
-                    Button("Enable JIT") { coordinator.enable() { _ in } }
-                        .disabled(coordinator.busy || !coordinator.pairingImported)
                     Button("Reset Developer Disk Image", role: .destructive) { coordinator.resetDDI() }
                         .disabled(coordinator.busy)
+                }
+                }
+                Section {
+                    Button("Enable JIT") { coordinator.enable() { _ in } }
+                        .disabled(coordinator.busy || (coordinator.resolvedMethod == .builtIn && !coordinator.pairingImported))
                 }
 ''')
     for a,b in [('Connect LocalDevVPN','Connect ARES-Loopback in WireGuard'),('LocalDevVPN is connected','ARES-Loopback is connected'),('Madeira\'s JIT','ARES\'s JIT'),('Madeira\'s pairing','ARES\'s pairing'),('Madeira couldn\'t','ARES couldn\'t'),('Paired in Madeira','Paired in ARES'),('Reinstall Madeira','Reinstall ARES')]:
         s=s.replace(a,b)
+    s=replace(s,"ARES couldn't reach this device. Connect ARES-Loopback in WireGuard, then try again.", 'The JIT helper could not reach the iPhone service. Check the VPN route or select StikDebug.')
     return s
 edit('JITSetup.swift',coordinator)
 def onboarding(s):
@@ -177,7 +234,7 @@ def app(s):
     return replace(s,'if JITNetworkShortcut.shared.handle(url) || GameSetupInbox.shared.handle(url) { return }','if GameSetupInbox.shared.handle(url) { return }')
 edit('MadeiraApp.swift',app)
 def info(s):
-    for scheme in ['stikdebug','stikjit','localdevvpn']:
+    for scheme in ['stikjit','localdevvpn']:
         s=s.replace('\t\t<string>'+scheme+'</string>\n','')
     return s
 edit('Info.plist',info)

@@ -2,7 +2,7 @@ name: Build ARES device IPA
 
 on:
   push:
-    branches: [main]
+    branches: [ares-loopback-111]
   workflow_dispatch:
 
 permissions:
@@ -278,6 +278,7 @@ jobs:
         run: |
           python3 .ares-overlay/ares/apply_overlay.py .
           python3 .ares-overlay/ares/phone_jit.py .
+          python3 .ares-overlay/ares/test_route.py .
       - name: Compile ARES device IPA
         run: bash tools/build/package-ipa.sh
       - name: Verify device IPAs and prepare public source and relink assets
@@ -291,7 +292,7 @@ jobs:
           retention-days: 3
   publish:
     needs: app
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/ares-loopback-111'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -307,5 +308,6 @@ jobs:
         run: |
           cd release
           sha256sum -c SHA256SUMS.txt
-          gh release create "ares-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" * --target "$GITHUB_SHA" --title "ARES 1.1.0 — source build ${GITHUB_RUN_NUMBER}" --notes "ARM64 iPhone device builds compiled from the pinned Madeira compatibility source with ARES overlay. Ares-1.1.0.ipa retains the built-in debugger helper and uses a local-only WireGuard peer; Ares-Full includes the diagnostic memory extension. Requires valid helper signing. Source and relink archives are attached. Physical-device login, gameplay, JIT and memory validation pending."
-
+          gh release create "ares-loopback-111-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" * --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "ARES 1.1.1 • WireGuard test ${GITHUB_RUN_NUMBER}" \
+            --notes "Device test for ARES-Loopback. The built-in helper now uses the VPN route without a separate lockdownd port check. To use the original StikDebug app, select it under JIT setup → Debugger and tap Enable JIT. Existing device pairing and signing requirements apply. Use Ares-1.1.1.ipa for the standard build. Same bundle identifier as 1.1.0. On-device verification pending. Includes modified source and relink materials."

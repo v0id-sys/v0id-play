@@ -75,12 +75,36 @@ import SwiftUI
         } catch { status = "Could not export the local tunnel configuration." }
     }
 
-    func check() {
-        guard start() else { return }
-        status = "Checking the local tunnel…"
-        LoopbackProbe.waitUntilReachable(within: 5) { [weak self] result in
-            self?.reachable = result.reachable
-            self?.status = result.reachable ? "Local connection ready" : "Connect ARES-Loopback in WireGuard and return."
+    private var pending: [(String?) -> Void] = []
+    @Published private(set) var checking = false
+
+    func checkRoute(_ completion: @escaping (String?) -> Void = { _ in }) {
+        if checking {
+            pending.append(completion)
+            return
+        }
+        JITCoordinator.shared.clearPreviousLoopbackFailure()
+        reachable = false
+        guard start() else {
+            completion(status)
+            return
+        }
+        checking = true
+        pending.append(completion)
+        status = "Checking the VPN route…"
+        let deadline = ProcessInfo.processInfo.systemUptime + 6
+        Task { @MainActor in
+            var failure = LoopbackProbe.routeFailure(LoopbackProbe.route())
+            while failure != nil && ProcessInfo.processInfo.systemUptime < deadline {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                failure = LoopbackProbe.routeFailure(LoopbackProbe.route())
+            }
+            reachable = failure == nil
+            status = failure ?? "ARES VPN route detected. Enable JIT to connect the debugger."
+            let callbacks = pending
+            pending.removeAll()
+            checking = false
+            for callback in callbacks { callback(failure) }
         }
     }
 }
@@ -99,12 +123,12 @@ struct AresLoopbackSetup: View {
             } else {
                 Button("Create local tunnel configuration") { network.exportConfiguration() }
             }
-            Button("Check local connection") { network.check() }
+            Button("Check VPN route") { network.checkRoute() }.disabled(network.checking)
             Label(network.status, systemImage: network.reachable ? "checkmark.circle.fill" : "info.circle")
                 .font(.footnote).foregroundStyle(network.reachable ? Color.green : Color.secondary)
         }
         .buttonStyle(.bordered)
-        .onAppear { network.check() }
-        .onChange(of: phase) { _, value in if value == .active { network.check() } }
+        .onAppear { network.checkRoute() }
+        .onChange(of: phase) { _, value in if value == .active { network.checkRoute() } }
     }
 }
