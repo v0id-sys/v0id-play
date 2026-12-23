@@ -13,11 +13,16 @@ including the runtime components, then checks application identity, contents
 and ZIP integrity. The public release is created only on successful builds.
 Use V0ID.ONLINE's Install ARES button once a verified ARES release is published.
 
-- `Ares-1.0.0.ipa`: a single App ID package (no JIT helper or memory host
-  extensions). Use an external compatible JIT tool; the iOS memory limit still
-  applies.
-- `Ares-Full-1.0.0.ipa`: includes upstream embedded JIT and MemoryHost
-  extensions, so it may require additional App IDs and capabilities.
+- `Ares-1.1.0.ipa`: includes the built-in debugger helper; omits the
+  independent memory diagnostic extension. The signed app requests Memory+.
+- `Ares-Full-1.1.0.ipa`: includes both extensions.
+- For phone-only JIT, install WireGuard from the App Store, export/import
+  ARES-Loopback from ARES, enable that tunnel, and use the in-app iOS 27 pairing.
+  Only 10.7.0.1/32 is routed through localhost; no internet or Steam traffic.
+  Device-local keys are generated in the Keychain. The responder uses
+  BoringTun 0.7.0 (BSD-3-Clause) and independently written packet reflection.
+  JIT is attempted before game launch; it is not a permanent entitlement.
+  The helper must be validly signed and Memory+ must be granted by Apple.
 - The bundle identity stays `io.v0idsys.play` for signing continuity.
   Internal Madeira runtime identifiers are retained for compatibility.
 

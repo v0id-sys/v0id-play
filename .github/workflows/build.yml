@@ -104,10 +104,16 @@ jobs:
           path: |
             build/freetype-ios/build
             research/freetype
+      - uses: actions/checkout@v4
+        with:
+          path: .ares-overlay
+          persist-credentials: false
+      - name: Prepare local-only WireGuard responder
+        run: python3 .ares-overlay/ares/prepare_loopback.py .
       - id: cache-rppairing
         uses: actions/cache@v4
         with:
-          key: plan19-${{ steps.sdk.outputs.rust }}-rppairing-${{ hashFiles('build/rppairing-ios/**', '.cargo/**', 'rust-toolchain', 'rust-toolchain.toml') }}
+          key: plan19-${{ steps.sdk.outputs.rust }}-rppairing-ares-${{ hashFiles('build/rppairing-ios/**', '.cargo/**', 'rust-toolchain', 'rust-toolchain.toml') }}
           path: |
             app/Madeira/libmadeira_rppairing.a
             app/Madeira/legal/LICENSES-rppairing-crates.txt
@@ -181,10 +187,6 @@ jobs:
           xcodebuild -downloadComponent MetalToolchain
           tools/build/build-shader-headers.sh
           build/wine-i386/build.sh
-      - uses: actions/checkout@v4
-        with:
-          path: .ares-overlay
-          persist-credentials: false
       - name: Prepare actual runtime on this runner
         id: runtime
         run: |
@@ -273,7 +275,9 @@ jobs:
           key: ${{ steps.key_kosmickrisp.outputs.key }}
           path: .runtime-cache/kosmickrisp
       - name: Apply independent ARES overlay
-        run: python3 .ares-overlay/ares/apply_overlay.py .
+        run: |
+          python3 .ares-overlay/ares/apply_overlay.py .
+          python3 .ares-overlay/ares/phone_jit.py .
       - name: Compile ARES device IPA
         run: bash tools/build/package-ipa.sh
       - name: Verify device IPAs and prepare public source and relink assets
@@ -303,4 +307,5 @@ jobs:
         run: |
           cd release
           sha256sum -c SHA256SUMS.txt
-          gh release create "ares-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" * --target "$GITHUB_SHA" --title "ARES 1.0.0 — source build ${GITHUB_RUN_NUMBER}" --notes "ARM64 iPhone device builds compiled from the pinned Madeira compatibility source with ARES overlay. Single-ID IPA is Ares-1.0.0.ipa; full helper-enabled IPA requires extra IDs. Source and relink archives are attached. Physical-device login, gameplay, JIT and memory validation pending."
+          gh release create "ares-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" * --target "$GITHUB_SHA" --title "ARES 1.1.0 — source build ${GITHUB_RUN_NUMBER}" --notes "ARM64 iPhone device builds compiled from the pinned Madeira compatibility source with ARES overlay. Ares-1.1.0.ipa retains the built-in debugger helper and uses a local-only WireGuard peer; Ares-Full includes the diagnostic memory extension. Requires valid helper signing. Source and relink archives are attached. Physical-device login, gameplay, JIT and memory validation pending."
+
