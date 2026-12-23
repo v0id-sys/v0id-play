@@ -2,7 +2,7 @@
 // ARES: direct Valve authentication transport; no project-owned credential relay.
 import Foundation
 
-private final class AresNoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class AresNoRedirect: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,

@@ -79,6 +79,60 @@ s=s[:start]+'''                      true else { throw LibraryError.message(L("T
 s=s.replace("!leaving, !findCover, !importCover, !remove, !confirmReset","!leaving, !findCover, !importCover, aresArtwork == nil, !remove, !confirmReset")
 p.write_text(s)
 append(library,"AresArtwork.swift")
+
+# ARES also hardens the authenticated Steam Connection Manager (CM) path.
+cm=base+"SwiftSteam/Core/CMServerList.swift"
+change(cm,"        var isHealthy: Bool { failCount < 3 }",'''        var isHealthy: Bool { failCount < 3 }
+        var isValveEndpoint: Bool {
+            let name = host.lowercased()
+            guard port != 0, name.hasSuffix(".steamserver.net") || name.hasSuffix(".steampowered.com"),
+                  name.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 46 }),
+                  !name.contains("..") else { return false }
+            return true
+        }''')
+change(cm,"servers.filter { !excluding.contains($0.endpoint) }","servers.filter { $0.isValveEndpoint && !excluding.contains($0.endpoint) }")
+change(cm,"servers.first(where: { !excluding.contains($0.endpoint) })","servers.first(where: { $0.isValveEndpoint && !excluding.contains($0.endpoint) })")
+change(cm,"        let (data, response) = try await URLSession.shared.data(from: url)","""        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForResource = 30
+        let session = URLSession(configuration: config, delegate: AresNoRedirect(), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let (data, response) = try await session.data(from: url)""")
+change(cm,"              httpResponse.statusCode == 200 else {",'''              httpResponse.url?.scheme == "https",
+              httpResponse.url?.host == "api.steampowered.com",
+              httpResponse.url?.path == url.path,
+              httpResponse.statusCode == 200, data.count <= 2_097_152 else {''')
+change(cm,"            return CMServer(host: String(parts[0]), port: port)","""            let server = CMServer(host: String(parts[0]), port: port)
+            return server.isValveEndpoint ? server : nil""")
+change(cm,"\n        return cached\n","\n        return cached.filter { $0.isValveEndpoint }\n")
+# The cached list is filtered again when used and before sending authentication data.
+connection=base+"SwiftSteam/Core/SteamConnection.swift"
+change(connection,"    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {",'''    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {''')
+change(connection,"        currentEndpoint = server.endpoint",'''        guard server.isValveEndpoint else { throw SteamError.connectionFailed("Untrusted Steam CM endpoint") }
+        currentEndpoint = server.endpoint''')
+change(connection,"        let config = URLSessionConfiguration.default",'''        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCache = nil
+        config.urlCredentialStorage = nil''')
+# Disable signing-account read, write, handoff import and direct sign-in at the API boundary.
+signing=base+"SigningRefresh.swift"
+change(signing,"    static func load() -> SigningAccount? {\n        var query = item","    static func load() -> SigningAccount? {\n        guard SigningRefresh.enabled else { return nil }\n        var query = item")
+change(signing,"    static func store(_ account: SigningAccount) -> Bool {\n        guard account.usable","    static func store(_ account: SigningAccount) -> Bool {\n        guard SigningRefresh.enabled else { return false }\n        guard account.usable")
+change(signing,"    static func takeIn() {\n        let manager = FileManager.default","    static func takeIn() {\n        guard SigningRefresh.enabled else { return }\n        let manager = FileManager.default")
+change(base+"AppleSignIn.swift","    func start(appleID: String, password: String) {\n        let appleID","    func start(appleID: String, password: String) {\n        guard SigningRefresh.enabled else { return }\n        let appleID")
+change(base+"MadeiraApp.swift","        // ARES never imports installer Apple-account credentials.","        // ARES never imports installer Apple-account credentials.\n        SigningAccountStore.forget()\n        try? FileManager.default.removeItem(at: SigningAccountStore.handoff)")
+
 # Original red angular ARES mark on a charcoal square. Lossless 1024px icon.
 def contains(x,y,points):
     inside=False
