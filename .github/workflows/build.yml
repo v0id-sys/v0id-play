@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ipa-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 # One macOS job restores compatible source-built caches, avoiding runner queues.
 # Native libraries and runtime components have separate source/SDK caches.
