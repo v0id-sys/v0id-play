@@ -191,16 +191,11 @@ jobs:
           overwrite: true
           retention-days: 3
 
-  runtime:
+  runtime_dock:
     needs: [plan, llvm, i386]
     if: needs.plan.outputs.reuse != 'true'
     runs-on: xcode-27
     timeout-minutes: 360
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        component: [dock, windows, moltenvk, zink, mesa-d3d12, vulkan-pe, kosmickrisp]
     env:
       MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
       MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
@@ -214,27 +209,253 @@ jobs:
       - id: sdk
         run: bash tools/build/ci-input-key.sh
       - id: key
-        run: python3 tools/build/runtime-components.py key '${{ matrix.component }}' >> "$GITHUB_OUTPUT"
+        run: python3 tools/build/runtime-components.py key 'dock' >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           key: ${{ steps.key.outputs.key }}
-          path: .runtime-cache/${{ matrix.component }}
-      - if: contains(fromJSON('["dock","windows","mesa-d3d12","vulkan-pe"]'), matrix.component)
-        uses: actions/cache@v4
+          path: .runtime-cache/dock
+      - uses: actions/cache@v4
         with:
           key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
           path: toolchains/llvm-mingw-*
-      - if: matrix.component == 'windows'
-        uses: actions/download-artifact@v4
+      - name: Build or verify runtime component
+        run: python3 tools/build/runtime-components.py build 'dock'
+      # Each completed component survives a failure in another component or app.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-dock
+          path: .runtime-cache
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+
+  runtime_windows:
+    needs: [plan, llvm, runtime_dock]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_REUSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: fbad430410b4075192166172447c859714726de9
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: python3 tools/build/runtime-components.py key 'windows' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: .runtime-cache/windows
+      - uses: actions/cache@v4
+        with:
+          key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
+          path: toolchains/llvm-mingw-*
+      - uses: actions/download-artifact@v4
         with:
           name: native-llvm-${{ needs.plan.outputs.sdk }}
           path: toolchains
       - name: Build or verify runtime component
-        run: python3 tools/build/runtime-components.py build '${{ matrix.component }}'
+        run: python3 tools/build/runtime-components.py build 'windows'
       # Each completed component survives a failure in another component or app.
       - uses: actions/upload-artifact@v4
         with:
-          name: runtime-${{ matrix.component }}
+          name: runtime-windows
+          path: .runtime-cache
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+
+  runtime_moltenvk:
+    needs: [plan, llvm, runtime_windows]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_REUSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: fbad430410b4075192166172447c859714726de9
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: python3 tools/build/runtime-components.py key 'moltenvk' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: .runtime-cache/moltenvk
+      - name: Build or verify runtime component
+        run: python3 tools/build/runtime-components.py build 'moltenvk'
+      # Each completed component survives a failure in another component or app.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-moltenvk
+          path: .runtime-cache
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+
+  runtime_zink:
+    needs: [plan, llvm, runtime_moltenvk]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_REUSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: fbad430410b4075192166172447c859714726de9
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: python3 tools/build/runtime-components.py key 'zink' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: .runtime-cache/zink
+      - name: Build or verify runtime component
+        run: python3 tools/build/runtime-components.py build 'zink'
+      # Each completed component survives a failure in another component or app.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-zink
+          path: .runtime-cache
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+
+  runtime_mesa_d3d12:
+    needs: [plan, llvm, runtime_zink]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_REUSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: fbad430410b4075192166172447c859714726de9
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: python3 tools/build/runtime-components.py key 'mesa-d3d12' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: .runtime-cache/mesa-d3d12
+      - uses: actions/cache@v4
+        with:
+          key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
+          path: toolchains/llvm-mingw-*
+      - name: Build or verify runtime component
+        run: python3 tools/build/runtime-components.py build 'mesa-d3d12'
+      # Each completed component survives a failure in another component or app.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-mesa-d3d12
+          path: .runtime-cache
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+
+  runtime_vulkan_pe:
+    needs: [plan, llvm, runtime_mesa_d3d12]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_REUSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: fbad430410b4075192166172447c859714726de9
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: python3 tools/build/runtime-components.py key 'vulkan-pe' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: .runtime-cache/vulkan-pe
+      - uses: actions/cache@v4
+        with:
+          key: mingw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/build/setup-llvm-mingw.sh') }}
+          path: toolchains/llvm-mingw-*
+      - name: Build or verify runtime component
+        run: python3 tools/build/runtime-components.py build 'vulkan-pe'
+      # Each completed component survives a failure in another component or app.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-vulkan-pe
+          path: .runtime-cache
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+
+  runtime_kosmickrisp:
+    needs: [plan, llvm, runtime_vulkan_pe]
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    env:
+      MADEIRA_PLANNED_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_SDK: ${{ needs.plan.outputs.sdk }}
+      MADEIRA_RUNTIME_REUSE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: willfaust/Madeira
+          ref: fbad430410b4075192166172447c859714726de9
+          persist-credentials: false
+      - id: sdk
+        run: bash tools/build/ci-input-key.sh
+      - id: key
+        run: python3 tools/build/runtime-components.py key 'kosmickrisp' >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          key: ${{ steps.key.outputs.key }}
+          path: .runtime-cache/kosmickrisp
+      - name: Build or verify runtime component
+        run: python3 tools/build/runtime-components.py build 'kosmickrisp'
+      # Each completed component survives a failure in another component or app.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-kosmickrisp
           path: .runtime-cache
           include-hidden-files: true
           if-no-files-found: error
@@ -242,7 +463,7 @@ jobs:
           retention-days: 3
 
   app:
-    needs: [plan, llvm, fex, i386, runtime]
+    needs: [plan, llvm, fex, i386, runtime_kosmickrisp]
     if: needs.plan.outputs.reuse != 'true'
     runs-on: xcode-27
     env:
