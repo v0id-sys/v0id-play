@@ -1,0 +1,247 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+@main struct V0idPlayApp: App {
+    @StateObject private var games = GameStore()
+    @StateObject private var input = InputHub()
+    var body: some Scene {
+        WindowGroup {
+            TabView {
+                LibraryScreen(store: games).tabItem { Label("Library", systemImage: "square.grid.2x2") }
+                InputScreen(hub: input).tabItem { Label("Controls", systemImage: "gamecontroller") }
+                RuntimeScreen().tabItem { Label("Runtime", systemImage: "cpu") }
+            }
+            .tint(Color(red: 0.39, green: 0.91, blue: 0.75))
+            .preferredColorScheme(.dark)
+        }
+    }
+}
+
+struct LibraryScreen: View {
+    @ObservedObject var store: GameStore
+    @State private var showImport = false
+    @State private var pendingDelete: LocalGame?
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("v0id").font(.system(size: 42, weight: .heavy, design: .monospaced))
+                        Text("PLAY / LOCAL PC GAMES").font(.caption.monospaced()).foregroundStyle(.mint)
+                        Text("Import games you own. This developer build inspects executables; the Windows execution engine is not linked.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                        Button { showImport = true } label: {
+                            Label(store.importing ? "Importing…" : "Import game", systemImage: "plus.circle.fill")
+                                .frame(maxWidth: .infinity)
+                        }.buttonStyle(.borderedProminent).disabled(store.importing)
+                        if store.importing { ProgressView() }
+                    }.padding(.vertical, 8)
+                }
+                Section("On this device") {
+                    if store.games.isEmpty { Text("No imported games").foregroundStyle(.secondary) }
+                    ForEach(store.games) { g in
+                        NavigationLink {
+                            List {
+                                Section("Detected executables") {
+                                    ForEach(g.executablePaths.indices, id: \.self) { i in
+                                        VStack(alignment: .leading) {
+                                            Text(g.executablePaths[i]).font(.subheadline)
+                                            Text(g.architectures[i]).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                Section("Execution") {
+                                    Label("Runtime not installed", systemImage: "exclamationmark.triangle")
+                                    Text("No emulator is linked in this build; this game cannot launch yet.")
+                                        .foregroundStyle(.secondary)
+                                }
+                                Section {
+                                    Button("Remove copied game", role: .destructive) { pendingDelete = g }
+                                }
+                            }.navigationTitle(g.name)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(g.name).font(.headline)
+                                Text("\(g.executablePaths.count) executable(s)").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                Section("Account security") {
+                    Label("No Steam sign-in in this build", systemImage: "lock.shield")
+                    Text("Steam passwords, cookies and authentication tokens are not requested or stored.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Link("Open official Steam account security", destination: URL(string: "https://help.steampowered.com/en/faqs/view/6639-EB3C-EC79-FF60")!)
+                }
+            }.navigationTitle("Library")
+            .fileImporter(isPresented: $showImport, allowedContentTypes: [.folder, UTType(filenameExtension: "exe") ?? .data], allowsMultipleSelection: false) { result in
+                switch result {
+                case .success(let urls): if let url = urls.first { Task { await store.add(url) } }
+                case .failure(let error): store.error = error.localizedDescription
+                }
+            }
+            .alert("Import / library error", isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
+                Button("OK") { store.error = nil }
+            } message: { Text(store.error ?? "") }
+            .confirmationDialog("Remove local copy?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }), titleVisibility: .visible) {
+                Button("Remove", role: .destructive) { if let g = pendingDelete { store.remove(g) }; pendingDelete = nil }
+                Button("Cancel", role: .cancel) { pendingDelete = nil }
+            } message: { Text("The original file outside v0id Play is not removed.") }
+        }
+    }
+}
+
+struct InputScreen: View {
+    @ObservedObject var hub: InputHub
+    @Environment(\.scenePhase) private var phase
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack {
+                        Image(systemName: "gamecontroller.fill").font(.title2)
+                        VStack(alignment: .leading) {
+                            Text(hub.controllers.first ?? "No controller connected").font(.headline)
+                            Text(hub.controllers.isEmpty ? "Pair a Bluetooth controller in iOS Settings." : "Controller detected by iOS")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding().background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
+                    Text("Touch + controller input test").font(.title3.bold())
+                    Text("Press or drag the native touch controls. Connect a controller to test both input paths together.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    VStack(spacing: 16) {
+                        HStack(spacing: 12) {
+                            touchButton("LT"); touchButton("LB"); Spacer(); touchButton("RB"); touchButton("RT")
+                        }
+                        HStack {
+                            stick("MOVE", right: false)
+                            Spacer()
+                            stick("LOOK", right: true)
+                        }
+                        HStack(alignment: .center) {
+                            VStack(spacing: 5) {
+                                touchButton("UP")
+                                HStack(spacing: 5) { touchButton("LEFT"); touchButton("RIGHT") }
+                                touchButton("DOWN")
+                            }
+                            Spacer()
+                            VStack(spacing: 5) {
+                                touchButton("Y")
+                                HStack(spacing: 5) { touchButton("X"); touchButton("B") }
+                                touchButton("A")
+                            }
+                        }
+                        HStack { touchButton("VIEW"); Spacer(); touchButton("MENU") }
+                    }.padding().background(Color.secondary.opacity(0.14), in: RoundedRectangle(cornerRadius: 24))
+                    let state = hub.combined
+                    GroupBox("Live merged input") {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Left \(state.lx, specifier: "%.2f"), \(state.ly, specifier: "%.2f")")
+                            Text("Right \(state.rx, specifier: "%.2f"), \(state.ry, specifier: "%.2f")")
+                            Text("Triggers \(state.lt, specifier: "%.2f") / \(state.rt, specifier: "%.2f")")
+                            Text(state.buttons.isEmpty ? "Buttons: —" : "Buttons: " + state.buttons.sorted().joined(separator: ", "))
+                        }.font(.system(.subheadline, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Text("The test is live. Windows XInput/HID injection requires the guest runtime, which is not in this build.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.padding()
+            }.navigationTitle("Controls")
+            .onDisappear { hub.releaseTouch() }
+            .onChange(of: phase) { _, new in if new != .active { hub.releaseTouch() } }
+        }
+    }
+    private func touchButton(_ id: String) -> some View {
+        let active = hub.combined.buttons.contains(id) || (id == "LT" && hub.combined.lt > 0) || (id == "RT" && hub.combined.rt > 0)
+        return Text(id).font(.system(size: 11, weight: .bold, design: .rounded))
+            .frame(width: 44, height: 44)
+            .background(active ? Color.mint : Color.gray.opacity(0.22), in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(active ? Color.black : Color.primary)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in hub.setButton(id, pressed: true) }
+                .onEnded { _ in hub.setButton(id, pressed: false) })
+            .accessibilityLabel(id)
+    }
+    private func stick(_ label: String, right: Bool) -> some View {
+        let x = right ? hub.combined.rx : hub.combined.lx
+        let y = right ? hub.combined.ry : hub.combined.ly
+        return VStack(spacing: 6) {
+            GeometryReader { geo in
+                let diameter = min(geo.size.width, geo.size.height)
+                let r = diameter * 0.33
+                ZStack {
+                    Circle().fill(Color.gray.opacity(0.2))
+                    Circle().stroke(.mint.opacity(0.5), lineWidth: 1)
+                    Circle().fill(.mint).frame(width: diameter * 0.28, height: diameter * 0.28)
+                        .offset(x: CGFloat(x) * r, y: -CGFloat(y) * r)
+                }.contentShape(Circle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                        let dx = value.location.x - geo.size.width / 2
+                        let dy = value.location.y - geo.size.height / 2
+                        let scale = max(r, hypot(dx, dy))
+                        hub.setStick(right: right, x: Float(dx / scale), y: Float(-dy / scale))
+                    }.onEnded { _ in hub.setStick(right: right, x: 0, y: 0) })
+            }.frame(width: 110, height: 110)
+            Text(label).font(.caption2.monospaced()).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct RuntimeScreen: View {
+    @AppStorage("gameMemoryMiB") private var gameMemory = 2048.0
+    @AppStorage("jitCacheMiB") private var jitCache = 512.0
+    @AppStorage("swapMiB") private var swap = 0.0
+    private let mib: UInt64 = 1_048_576
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Actual device memory") {
+                    TimelineView(.periodic(from: .now, by: 2)) { _ in
+                        let headroom = Int(vp_available_bytes() / mib)
+                        let footprint = vp_footprint_bytes()
+                        VStack(alignment: .leading, spacing: 12) {
+                            LabeledContent("Physical RAM", value: "\(ProcessInfo.processInfo.physicalMemory / mib) MiB")
+                            LabeledContent("App footprint", value: footprint == UInt64.max ? "Unavailable" : "\(footprint / mib) MiB")
+                            LabeledContent("iOS reported headroom", value: "\(headroom) MiB")
+                            let plan = BudgetPlan(headroomMiB: headroom, requestedGameMiB: Int(gameMemory),
+                                                  jitCacheMiB: Int(jitCache), reserveMiB: 384)
+                            LabeledContent("Conservative game estimate", value: "\(plan.suggestedGameMiB) MiB")
+                            Text(plan.fits ? "Requested budget currently fits the estimate." : "Requested budget exceeds current estimated headroom.")
+                                .font(.caption).foregroundStyle(plan.fits ? Color.mint : Color.orange)
+                        }
+                    }
+                }
+                Section("Runtime preferences — not applied yet") {
+                    VStack(alignment: .leading) {
+                        LabeledContent("Requested game RAM", value: "\(Int(gameMemory)) MiB")
+                        Slider(value: $gameMemory, in: 512...5120, step: 256).accessibilityLabel("Requested game RAM")
+                    }
+                    VStack(alignment: .leading) {
+                        LabeledContent("Requested JIT cache", value: "\(Int(jitCache)) MiB")
+                        Slider(value: $jitCache, in: 128...1024, step: 128).accessibilityLabel("Requested JIT cache")
+                    }
+                    VStack(alignment: .leading) {
+                        LabeledContent("Requested disk swap", value: "\(Int(swap)) MiB")
+                        Slider(value: $swap, in: 0...4096, step: 512).accessibilityLabel("Requested disk swap")
+                    }
+                    Text("These settings are saved preferences. No physical memory is allocated and no swap file is created by this build. iOS sets the actual memory ceiling.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("JIT and signing") {
+                    TimelineView(.periodic(from: .now, by: 2)) { _ in
+                        LabeledContent("Debugger", value: vp_debugger_attached() ? "Attached" : "Not attached")
+                    }
+                    LabeledContent("Translation engine", value: "Not linked")
+                    LabeledContent("Memory+ capability", value: "Requested at signing")
+                    Text("A debugger flag does not prove executable JIT memory is available. The actual JIT engine must be integrated and tested on device. Development signing is required for debugger attachment.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section {
+                    Text("No telemetry or account handling is implemented. No Madeira code is included.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }.navigationTitle("Runtime")
+        }
+    }
+}

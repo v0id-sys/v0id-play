@@ -1,0 +1,26 @@
+name: iOS developer IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Sources/**'
+      - 'v0idPlay.xcodeproj/**'
+      - 'build-ipa.sh'
+      - '.github/workflows/build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Compile original app and package unsigned IPA
+        run: bash build-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v0idPlay-unsigned-developer-IPA
+          path: build/v0idPlay-0.1.0.ipa
+          if-no-files-found: error
