@@ -1,92 +1,86 @@
-# v0id Play — original iOS developer foundation 0.1.0
+# v0id Play
 
-**Status: developer source foundation, not a playable Windows/Steam emulator.**
-The app code in this archive was written independently. No Madeira source,
-binaries, input code, authentication code, proprietary game assets, or account
-credentials are included. The repository is intended to be separate from
-v0id-sys's Windows showcase and browser repositories.
+An independent iOS PC-game compatibility research project. All project code was
+written specifically for v0id Play; no Madeira code or binaries are included.
 
-## This version
+## Developer preview 0.2.0
 
-- A native, SwiftUI iOS app with an original interface.
-- Local folder / EXE import, transactional metadata persistence and bounded
-  Windows PE header inspection identifying x86/x64/ARM64 executables.
-- A live touch controller test: two analog sticks, D-pad, buttons, shoulders,
-  triggers, and a display of normalized combined input.
-- Apple's GameController framework detects attached Bluetooth or other
-  OS-supported controllers; disconnect clears physical input.
-- Physical memory, app footprint, and iOS per-process available-memory estimate.
-- Stored requested game RAM, JIT cache and disk-swap preferences, clearly marked
-  as planning only until an execution backend is linked.
-- Increased Memory Limit and Extended Virtual Addressing entitlements requested
-  in the project; whether they are granted depends on signing and device.
-- A debugger-attached diagnostic (not a proof of executable JIT capability).
-- No Steam sign-in form, credentials, token storage, telemetry, or remote relay.
-  The only external link opens official Steam support in the system browser.
+This is **not yet a playable Steam or Windows gaming emulator**. The goal is to
+execute legitimately owned PC games on an iPhone locally with native device
+input and graphics translation, not remote-stream them.
 
-## Build
+### Download
 
-Open v0idPlay.xcodeproj on a Mac with Xcode, select a development team,
-connect the iPhone, enable Developer Mode where necessary and build Debug.
-The app requests the two memory capabilities but your developer provisioning
-profile must grant them. Do not silently strip them and report Memory+ as
-active. Development signing is needed for a debugger to attach.
+Open [Releases](https://github.com/v0id-sys/v0id-play/releases) and download the
+unsigned `v0idPlay-0.2.0.ipa` developer preview from the build for the desired
+commit. Verify its SHA-256 against the companion asset. A development-signing
+workflow is needed for installation. This build does not contain the genuine
+Steam client itself or a working commercial game launcher.
 
-Unsigned IPA, for a development-signing workflow:
+### Working milestones
 
-    bash build-ipa.sh
+- Native SwiftUI library and import of user-owned game folders/Windows executables.
+- PE architecture inspection.
+- Original bounded x64 PE32+ loader and interpreter with validated executable
+  sections, tiny register arithmetic, comparisons, branches, calls/returns and
+  a narrow, abstract KERNEL32 ExitProcess import. No host-code execution by
+  imported Windows binaries. The built-in original example returns 42.
+- Real 128 MiB image ceiling with a user-specified upper memory cap, dynamic iOS
+  headroom reserve, and bounded instruction count.
+- Independent ARM64 code emitter for a short register-only x64 block and an
+  explicit debugger-attached device probe. It is not a full JIT compiler;
+  executable-memory capability on iOS has not been proven in this release.
+- Native touch input test and automatic iOS GameController connection detection,
+  including supported Bluetooth pads. No guest input injection yet.
+- Actual device memory and app-footprint reporting, requested Memory+ and
+  extended address-space entitlements. Swap and JIT-cache settings are plans,
+  not additional physical RAM or implemented allocation.
+- Direct, user-initiated HTTPS download of Valve's official Windows installer
+  from the URL linked on Steam's official installation page. Redirects are
+  restricted to explicit Valve distribution hostnames and the installer path.
+  Download is capped at 32 MiB. Basic PE-header check and local SHA-256 display
+  are not Authenticode publisher verification. Installer isn't executed.
+- No custom Steam password prompt, authentication token storage, telemetry or
+  v0id-operated authentication server.
 
-The output is build/v0idPlay-0.1.0.ipa. To build using your own configured
-development team:
+### Remaining work
 
-    DEVELOPMENT_TEAM=YOUR_TEAM_ID bash build-ipa.sh
+Steam client execution and account access are **not available**. The actual
+compatibility runtime needs x86/WoW64, nearly complete x64 execution, Windows
+memory/loader and process APIs, DLL loading, networking, filesystem, Win32
+UI, audio, graphics translation to Metal and guest HID/XInput integration.
+A legitimate Steam client must run and handle authentication itself; ordinary
+Steam OpenID cannot grant the app game-download capabilities. No DRM bypass.
 
-A GitHub Actions workflow is provided to generate an unsigned artifact after
-the source is uploaded to a repository. It is not enabled or run from this
-archive. This build machine had no macOS SDK, so compilation, signing, device
-behaviour and the requested capabilities are **unverified**.
+### Development
 
-## Input verification on device
+Run portable C tests (Linux or macOS):
 
-1. Pair an Xbox / PlayStation / MFi controller in iOS Settings.
-2. Open Controls; verify the device name, sticks, buttons and triggers update.
-3. Disconnect it; physical state must clear and touch controls continue working.
-4. Test simultaneous touch inputs and switch the app to the background; touch
-   state must release. Touch is a virtual controller, not automatic native
-   touchscreen support inside every Windows game. Some PC games eventually
-   need virtual keyboard/mouse mapping.
+```sh
+bash Tests/run_core_tests.sh
+python3 Tests/check_structure.py
+```
 
-## Engine roadmap (not implemented)
+Build a developer IPA on macOS with Xcode:
 
-1. Create an independent licensed iOS ARM64 compatibility runtime. Evaluate
-   upstream FEX-Emu, Wine and Metal/D3D translation projects as external
-   dependencies with their own licenses; do not copy Madeira-specific ports.
-   iOS process, platform ABI, executable-memory, and Windows loader work
-   will be substantial. Run a minimal guest executable before claiming support.
-2. Attach the InputHub snapshots to the guest HID/XInput and mapped
-   keyboard/mouse backend, with per-game editable control layouts.
-3. Apply memory preferences in the guest allocator, enforce headroom,
-   handle memory pressure and optionally implement bounded disk-backed
-   storage. Swap is not physical RAM. Add measured JIT cache management.
-4. Implement developer-authorized JIT setup using Apple's supported
-   debugger pathway; validate on the actual iOS version and signing profile.
-   This app does not enable or execute translated JIT code yet.
-5. Start with user-imported games the user owns. For Steam, use official
-   Steam authentication wherever possible and independent, auditable code.
-   Steam OpenID is identity only, not entitlement to download/install depots.
-   No authentication secrets should leave the device except in communications
-   with the authorized provider; never store credentials in ordinary files.
-   Do not bypass Steam DRM, game license restrictions or anti-cheat.
+```sh
+bash build-ipa.sh
+# Or use your own development team:
+DEVELOPMENT_TEAM=YOUR_TEAM_ID bash build-ipa.sh
+```
 
-Official references:
-- https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.kernel.increased-memory-limit
-- https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.kernel.extended-virtual-addressing
-- https://developer.apple.com/documentation/gamecontroller
-- https://partner.steamgames.com/doc/features/auth
+The unsigned IPA is at `build/v0idPlay-0.2.0.ipa`. The workflow builds and publishes
+a commit-specific prerelease after tests pass. Development signing must
+actually grant the requested memory capabilities, and a real device test is
+required. The source project does not automatically attach a JIT debugger.
 
-## Current validation
+### Verification
 
-The source and project structure were checked on Linux. Native compilation
-and device tests have not been run. The app does not contain a runnable
-Windows execution core, Steam downloader, native guest input injection,
-actual JIT compiler, or physical memory allocator.
+Host tests cover guest loading, arithmetic, branches, calls, ExitProcess,
+malformed input, capped memory/instruction execution and the ARM64 emitter's
+words. Device tests for Bluetooth, multi-touch, memory limits, JIT execution,
+installer download and runtime behavior remain required. No full Steam sign-in
+or commercial game compatibility is established.
+
+References: Microsoft PE format documentation, Apple GameController and memory
+entitlement documentation, and Valve's official Steam install page.

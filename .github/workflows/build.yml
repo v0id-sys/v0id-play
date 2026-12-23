@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'Sources/**'
+      - 'Tests/**'
       - 'v0idPlay.xcodeproj/**'
       - 'build-ipa.sh'
       - '.github/workflows/build.yml'
@@ -15,12 +16,45 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Verify original guest runtime
+        run: bash Tests/run_core_tests.sh && python3 Tests/check_structure.py
       - name: Xcode version
         run: xcodebuild -version
-      - name: Compile original app and package unsigned IPA
+      - name: Build unsigned IPA
         run: bash build-ipa.sh
+      - name: Verify IPA contents
+        run: |
+          unzip -t build/v0idPlay-0.2.0.ipa
+          unzip -l build/v0idPlay-0.2.0.ipa | grep 'Payload/v0idPlay.app/v0idPlay'
+          shasum -a 256 build/v0idPlay-0.2.0.ipa > build/v0idPlay-0.2.0.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: v0idPlay-unsigned-developer-IPA
-          path: build/v0idPlay-0.1.0.ipa
+          path: |
+            build/v0idPlay-0.2.0.ipa
+            build/v0idPlay-0.2.0.ipa.sha256
           if-no-files-found: error
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: v0idPlay-unsigned-developer-IPA
+          path: dist
+      - name: Publish developer preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="dev-${GITHUB_SHA:0:7}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "This commit already has a release; leaving its assets unchanged."
+          else
+            gh release create "$tag" dist/v0idPlay-0.2.0.ipa dist/v0idPlay-0.2.0.ipa.sha256 \
+              --target "$GITHUB_SHA" --prerelease --title "v0id Play 0.2.0 developer preview" \
+              --notes "Unsigned iOS IPA. Independent experimental x64 PE interpreter and limited ARM64 code-emission probe; Steam login and commercial game execution are not supported. Requires development signing. Native device and JIT execution are unverified."
+          fi

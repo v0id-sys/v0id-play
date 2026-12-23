@@ -120,6 +120,18 @@ enum ImportFailure: LocalizedError {
         }
     }
 
+    func executableURL(_ game: LocalGame, index: Int) throws -> URL {
+        guard games.contains(where: { $0.id == game.id }), game.executablePaths.indices.contains(index) else {
+            throw GuestRuntimeError.invalidPath
+        }
+        let base = root.appendingPathComponent(game.id.uuidString).appendingPathComponent("content")
+            .resolvingSymlinksInPath().standardizedFileURL
+        let candidate = base.appendingPathComponent(game.executablePaths[index])
+            .resolvingSymlinksInPath().standardizedFileURL
+        guard candidate.path.hasPrefix(base.path + "/") else { throw GuestRuntimeError.invalidPath }
+        return candidate
+    }
+
     func remove(_ game: LocalGame) {
         let updated = games.filter { $0.id != game.id }
         do {

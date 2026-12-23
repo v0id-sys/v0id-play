@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
         WindowGroup {
             TabView {
                 LibraryScreen(store: games).tabItem { Label("Library", systemImage: "square.grid.2x2") }
+                SteamScreen().tabItem { Label("Steam", systemImage: "arrow.down.circle") }
                 InputScreen(hub: input).tabItem { Label("Controls", systemImage: "gamecontroller") }
                 RuntimeScreen().tabItem { Label("Runtime", systemImage: "cpu") }
             }
@@ -21,6 +22,9 @@ struct LibraryScreen: View {
     @ObservedObject var store: GameStore
     @State private var showImport = false
     @State private var pendingDelete: LocalGame?
+    @AppStorage("gameMemoryMiB") private var requestedMemory = 2048.0
+    @State private var report: GuestRunReport?
+    @State private var isRunning = false
     var body: some View {
         NavigationStack {
             List {
@@ -28,7 +32,7 @@ struct LibraryScreen: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("v0id").font(.system(size: 42, weight: .heavy, design: .monospaced))
                         Text("PLAY / LOCAL PC GAMES").font(.caption.monospaced()).foregroundStyle(.mint)
-                        Text("Import games you own. This developer build inspects executables; the Windows execution engine is not linked.")
+                        Text("Import games you own. The experimental x64 core runs only a small subset of instructions and APIs — commercial games and Steam cannot run yet.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         Button { showImport = true } label: {
                             Label(store.importing ? "Importing…" : "Import game", systemImage: "plus.circle.fill")
@@ -51,9 +55,23 @@ struct LibraryScreen: View {
                                     }
                                 }
                                 Section("Execution") {
-                                    Label("Runtime not installed", systemImage: "exclamationmark.triangle")
-                                    Text("No emulator is linked in this build; this game cannot launch yet.")
+                                    Text("Experimental x64 interpreter only. Unsupported executables stop with a diagnostic; this does not run complete Windows games.")
                                         .foregroundStyle(.secondary)
+                                    ForEach(g.executablePaths.indices, id: \.self) { i in
+                                        if g.architectures[i] == "Windows x64" {
+                                            Button {
+                                                isRunning = true; report = nil
+                                                Task {
+                                                    defer { isRunning = false }
+                                                    do { report = try await GuestRuntime.run(store.executableURL(g, index: i), requestedMiB: requestedMemory) }
+                                                    catch { store.error = error.localizedDescription }
+                                                }
+                                            } label: { Label("Test " + g.executablePaths[i], systemImage: "play.circle") }
+                                            .disabled(isRunning)
+                                        }
+                                    }
+                                    if isRunning { ProgressView("Running bounded guest test…") }
+                                    if let report { GuestReportView(report: report) }
                                 }
                                 Section {
                                     Button("Remove copied game", role: .destructive) { pendingDelete = g }
@@ -144,7 +162,7 @@ struct InputScreen: View {
                             Text(state.buttons.isEmpty ? "Buttons: —" : "Buttons: " + state.buttons.sorted().joined(separator: ", "))
                         }.font(.system(.subheadline, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Text("The test is live. Windows XInput/HID injection requires the guest runtime, which is not in this build.")
+                    Text("The test is live. Windows XInput/HID injection requires a full guest input backend and is not implemented.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding()
             }.navigationTitle("Controls")
@@ -193,6 +211,9 @@ struct RuntimeScreen: View {
     @AppStorage("jitCacheMiB") private var jitCache = 512.0
     @AppStorage("swapMiB") private var swap = 0.0
     private let mib: UInt64 = 1_048_576
+    @State private var report: GuestRunReport?
+    @State private var jitResult: String?
+    @State private var confirmJIT = false
     var body: some View {
         NavigationStack {
             Form {
@@ -212,7 +233,7 @@ struct RuntimeScreen: View {
                         }
                     }
                 }
-                Section("Runtime preferences — not applied yet") {
+                Section("Guest budget preferences") {
                     VStack(alignment: .leading) {
                         LabeledContent("Requested game RAM", value: "\(Int(gameMemory)) MiB")
                         Slider(value: $gameMemory, in: 512...5120, step: 256).accessibilityLabel("Requested game RAM")
@@ -225,16 +246,21 @@ struct RuntimeScreen: View {
                         LabeledContent("Requested disk swap", value: "\(Int(swap)) MiB")
                         Slider(value: $swap, in: 0...4096, step: 512).accessibilityLabel("Requested disk swap")
                     }
-                    Text("These settings are saved preferences. No physical memory is allocated and no swap file is created by this build. iOS sets the actual memory ceiling.")
+                    Text("The interpreter uses the requested game RAM as an upper cap, with a hard 128 MiB image limit and available-memory reserve. JIT cache and swap remain saved preferences; no extra physical RAM or swap file is allocated.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("JIT and signing") {
                     TimelineView(.periodic(from: .now, by: 2)) { _ in
                         LabeledContent("Debugger", value: vp_debugger_attached() ? "Attached" : "Not attached")
                     }
-                    LabeledContent("Translation engine", value: "Not linked")
+                    LabeledContent("Translation engine", value: "Restricted x64 / ARM64")
                     LabeledContent("Memory+ capability", value: "Requested at signing")
-                    Text("A debugger flag does not prove executable JIT memory is available. The actual JIT engine must be integrated and tested on device. Development signing is required for debugger attachment.")
+                    Button("Run x64 PE self-test") { report = GuestRuntime.selfTest() }
+                    if let report { GuestReportView(report: report) }
+                    Button("Run debugger-attached JIT probe") { confirmJIT = true }
+                        .disabled(!vp_debugger_attached())
+                    if let jitResult { Text(jitResult).font(.caption) }
+                    Text("The JIT probe translates one small register-only block. It does not compile whole games. Developer signing and an attached debugger are required; iOS can refuse executable memory or terminate the app.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Section {
@@ -242,6 +268,29 @@ struct RuntimeScreen: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }.navigationTitle("Runtime")
+            .confirmationDialog("Run experimental JIT probe?", isPresented: $confirmJIT, titleVisibility: .visible) {
+                Button("Test JIT") {
+                    let result = vp_jit_probe()
+                    jitResult = result.status == 0
+                        ? "ARM64 code executed: result \(result.value) (\(result.instruction_words) words)"
+                        : "JIT not verified (status \(result.status)); this is not a successful JIT test."
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Development test only. iOS may reject executable memory or close the app.") }
         }
+    }
+}
+
+struct GuestReportView: View {
+    let report: GuestRunReport
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(report.message).font(.headline)
+                .foregroundStyle(report.status == 0 ? Color.mint : Color.orange)
+            if report.status == 0 { Text("Exit code: \(report.exitCode)") }
+            else { Text("Guest RVA: " + String(format: "0x%08x", report.faultRVA)) }
+            Text("Instructions: \(report.instructions)")
+            Text(String(format: "Mapped image: %.2f MiB", report.mappedMiB))
+        }.font(.caption.monospaced()).accessibilityElement(children: .combine)
     }
 }
