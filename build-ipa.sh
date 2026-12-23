@@ -20,7 +20,7 @@ STAGE="$(mktemp -d "$BUILD_DIR/ipa.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir "$STAGE/Payload"
 ditto "$APP" "$STAGE/Payload/v0idPlay.app"
-OUT="$BUILD_DIR/v0idPlay-0.2.0.ipa"
+OUT="$BUILD_DIR/v0idPlay-0.3.0.ipa"
 rm -f "$OUT"
 (cd "$STAGE" && /usr/bin/zip -qry "$OUT" Payload)
 echo "IPA: $OUT"

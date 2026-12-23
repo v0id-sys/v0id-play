@@ -17,22 +17,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify original guest runtime
-        run: bash Tests/run_core_tests.sh && python3 Tests/check_structure.py
+        run: python3 Tests/build_demo.py --check && bash Tests/run_core_tests.sh && python3 Tests/check_structure.py
       - name: Xcode version
         run: xcodebuild -version
       - name: Build unsigned IPA
         run: bash build-ipa.sh
       - name: Verify IPA contents
         run: |
-          unzip -t build/v0idPlay-0.2.0.ipa
-          unzip -l build/v0idPlay-0.2.0.ipa | grep 'Payload/v0idPlay.app/v0idPlay'
-          shasum -a 256 build/v0idPlay-0.2.0.ipa > build/v0idPlay-0.2.0.ipa.sha256
+          unzip -t build/v0idPlay-0.3.0.ipa
+          unzip -l build/v0idPlay-0.3.0.ipa | grep 'Payload/v0idPlay.app/v0idPlay'
+          shasum -a 256 build/v0idPlay-0.3.0.ipa > build/v0idPlay-0.3.0.ipa.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: v0idPlay-unsigned-developer-IPA
           path: |
-            build/v0idPlay-0.2.0.ipa
-            build/v0idPlay-0.2.0.ipa.sha256
+            build/v0idPlay-0.3.0.ipa
+            build/v0idPlay-0.3.0.ipa.sha256
           if-no-files-found: error
   publish:
     needs: build
@@ -54,7 +54,7 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "This commit already has a release; leaving its assets unchanged."
           else
-            gh release create "$tag" dist/v0idPlay-0.2.0.ipa dist/v0idPlay-0.2.0.ipa.sha256 \
-              --target "$GITHUB_SHA" --prerelease --title "v0id Play 0.2.0 developer preview" \
-              --notes "Unsigned iOS IPA. Independent experimental x64 PE interpreter and limited ARM64 code-emission probe; Steam login and commercial game execution are not supported. Requires development signing. Native device and JIT execution are unverified."
+            gh release create "$tag" dist/v0idPlay-0.3.0.ipa dist/v0idPlay-0.3.0.ipa.sha256 \
+              --target "$GITHUB_SHA" --prerelease --title "v0id Play 0.3.0 developer preview" \
+              --notes "Unsigned iOS IPA. Independent experimental persistent x64 PE session, GDI framebuffer, XInput bridge and limited ARM64 code-emission probe; Steam login and commercial game execution are not supported. Requires development signing. Native device and JIT execution are unverified."
           fi

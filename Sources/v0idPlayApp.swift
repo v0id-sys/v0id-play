@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UniformTypeIdentifiers
 
 @main struct V0idPlayApp: App {
@@ -7,7 +8,7 @@ import UniformTypeIdentifiers
     var body: some Scene {
         WindowGroup {
             TabView {
-                LibraryScreen(store: games).tabItem { Label("Library", systemImage: "square.grid.2x2") }
+                LibraryScreen(store: games, hub: input).tabItem { Label("Library", systemImage: "square.grid.2x2") }
                 SteamScreen().tabItem { Label("Steam", systemImage: "arrow.down.circle") }
                 InputScreen(hub: input).tabItem { Label("Controls", systemImage: "gamecontroller") }
                 RuntimeScreen().tabItem { Label("Runtime", systemImage: "cpu") }
@@ -20,6 +21,7 @@ import UniformTypeIdentifiers
 
 struct LibraryScreen: View {
     @ObservedObject var store: GameStore
+    @ObservedObject var hub: InputHub
     @State private var showImport = false
     @State private var pendingDelete: LocalGame?
     @AppStorage("gameMemoryMiB") private var requestedMemory = 2048.0
@@ -32,13 +34,16 @@ struct LibraryScreen: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("v0id").font(.system(size: 42, weight: .heavy, design: .monospaced))
                         Text("PLAY / LOCAL PC GAMES").font(.caption.monospaced()).foregroundStyle(.mint)
-                        Text("Import games you own. The experimental x64 core runs only a small subset of instructions and APIs — commercial games and Steam cannot run yet.")
+                        Text("Run the original interactive x64 diagnostic or import a Windows executable to test the experimental local runtime. Steam and commercial games are not supported yet.")
                             .font(.subheadline).foregroundStyle(.secondary)
                         Button { showImport = true } label: {
                             Label(store.importing ? "Importing…" : "Import game", systemImage: "plus.circle.fill")
                                 .frame(maxWidth: .infinity)
                         }.buttonStyle(.borderedProminent).disabled(store.importing)
                         if store.importing { ProgressView() }
+                        NavigationLink {
+                            GuestDisplayScreen(hub: hub, gameURL: nil, name: "Guest playground")
+                        } label: { Label("Play x64 guest demo", systemImage: "gamecontroller.fill") }
                     }.padding(.vertical, 8)
                 }
                 Section("On this device") {
@@ -55,7 +60,7 @@ struct LibraryScreen: View {
                                     }
                                 }
                                 Section("Execution") {
-                                    Text("Experimental x64 interpreter only. Unsupported executables stop with a diagnostic; this does not run complete Windows games.")
+                                    Text("Experimental x64 interpreter with limited GDI graphics and XInput. Unsupported executables stop with a diagnostic; this does not run complete Windows games.")
                                         .foregroundStyle(.secondary)
                                     ForEach(g.executablePaths.indices, id: \.self) { i in
                                         if g.architectures[i] == "Windows x64" {
@@ -68,6 +73,11 @@ struct LibraryScreen: View {
                                                 }
                                             } label: { Label("Test " + g.executablePaths[i], systemImage: "play.circle") }
                                             .disabled(isRunning)
+                                            if let url = try? store.executableURL(g, index: i) {
+                                                NavigationLink {
+                                                    GuestDisplayScreen(hub: hub, gameURL: url, name: g.name)
+                                                } label: { Label("Run with guest display", systemImage: "display") }
+                                            }
                                         }
                                     }
                                     if isRunning { ProgressView("Running bounded guest test…") }
@@ -106,6 +116,81 @@ struct LibraryScreen: View {
                 Button("Cancel", role: .cancel) { pendingDelete = nil }
             } message: { Text("The original file outside v0id Play is not removed.") }
         }
+    }
+}
+
+struct GuestDisplayScreen: View {
+    @ObservedObject var hub: InputHub
+    let gameURL: URL?
+    let name: String
+    @AppStorage("gameMemoryMiB") private var memory = 2048.0
+    @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var session = LiveGuestSession()
+    private let frames = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(Color.black)
+                    if let frame = session.image {
+                        Image(decorative: frame, scale: 1)
+                            .resizable().interpolation(.none).scaledToFit()
+                    } else {
+                        Text(session.status).font(.caption.monospaced()).foregroundStyle(.secondary).padding()
+                    }
+                }.aspectRatio(16.0/9.0, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
+                Text(session.status).font(.caption.monospaced()).foregroundStyle(.secondary)
+                HStack {
+                    Label(hub.controllers.first ?? "Touch controls", systemImage: "gamecontroller")
+                        .font(.subheadline)
+                    Spacer()
+                    Button(session.running ? "Stop" : "Start") {
+                        if session.running { session.stop(); hub.releaseTouch() }
+                        else { session.start(url: gameURL, requestedMiB: memory) }
+                    }.buttonStyle(.borderedProminent)
+                }
+                if gameURL == nil {
+                    Text("Move the large square to the small target. The game loop is x64 code inside an original Windows PE file, not a native Swift game.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                HStack(alignment: .center) {
+                    VStack(spacing: 5) {
+                        guestButton("UP", "↑")
+                        HStack(spacing: 5) { guestButton("LEFT", "←"); guestButton("RIGHT", "→") }
+                        guestButton("DOWN", "↓")
+                    }
+                    Spacer()
+                    VStack(spacing: 5) {
+                        guestButton("Y","Y")
+                        HStack(spacing: 5) { guestButton("X","X"); guestButton("B","B") }
+                        guestButton("A","A")
+                    }
+                }
+                HStack { guestButton("LB","LB"); guestButton("LT","LT"); Spacer(); guestButton("RT","RT"); guestButton("RB","RB") }
+                HStack { guestButton("VIEW","VIEW"); Spacer(); guestButton("MENU","MENU") }
+                Text("Experimental GDI framebuffer · XInput player 1 · No Direct3D, Wine or Steam client in this build.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }.padding()
+        }
+        .navigationTitle(name).navigationBarTitleDisplayMode(.inline)
+        .onAppear { session.start(url: gameURL, requestedMiB: memory) }
+        .onDisappear { session.stop(); hub.releaseTouch() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { session.stop(); hub.releaseTouch() }
+        }
+        .onReceive(frames) { _ in
+            if scenePhase == .active { session.tick(hub.combined, assistDPad: gameURL == nil) }
+        }
+    }
+    private func guestButton(_ id: String, _ title: String) -> some View {
+        Text(title).font(.system(size: 14, weight: .bold, design: .monospaced))
+            .frame(width: 50, height: 46)
+            .background(hub.combined.buttons.contains(id) ? Color.mint.opacity(0.8) : Color.gray.opacity(0.25),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { _ in hub.setButton(id, pressed: true) }
+                .onEnded { _ in hub.setButton(id, pressed: false) })
+            .accessibilityLabel(id)
     }
 }
 

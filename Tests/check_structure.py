@@ -22,6 +22,6 @@ assert ent['com.apple.developer.kernel.increased-memory-limit'] is True
 assert ent['com.apple.developer.kernel.extended-virtual-addressing'] is True
 assert 'get-task-allow' not in ent, 'debug capability should be granted by development signing'
 assert not any('madeira' in p.name.lower() for p in root.rglob('*'))
-assert 'Experimental x64 interpreter only' in (root / 'Sources/v0idPlayApp.swift').read_text()
+assert 'Experimental x64 interpreter with limited GDI graphics and XInput' in (root / 'Sources/v0idPlayApp.swift').read_text()
 assert 'Sign-in not supported yet' in (root / 'Sources/SteamProvisioning.swift').read_text()
 print('PASS: project references, scheme XML, property lists, source paths and runtime disclaimer')

@@ -15,8 +15,8 @@ struct PadState: Equatable, Sendable {
     }
 }
 
-/// An independent, normalized input layer. A future guest runtime consumes
-/// snapshots; no Windows input injection is claimed in this build.
+/// Native input snapshots feed the experimental XInputGetState guest bridge.
+/// Full HID, keyboard/mouse and commercial game compatibility are not implemented.
 @MainActor final class InputHub: ObservableObject {
     @Published private(set) var controllers: [String] = []
     @Published private(set) var physical = PadState()
