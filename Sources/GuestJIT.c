@@ -4,6 +4,7 @@
 #if defined(__APPLE__) && defined(__aarch64__)
 #include <TargetConditionals.h>
 #include <sys/mman.h>
+#include <libkern/OSCacheControl.h>
 #include <unistd.h>
 #include "Diagnostics.h"
 #endif
@@ -48,7 +49,7 @@ VPJITResult vp_jit_probe(void){
     if(mapping==MAP_FAILED){r.status=3;return r;}
     memcpy(mapping,words,n*sizeof(*words));
     if(mprotect(mapping,page,PROT_READ|PROT_EXEC)!=0){munmap(mapping,page);r.status=4;return r;}
-    __builtin___clear_cache((char*)mapping,(char*)mapping+n*sizeof(*words));
+    sys_icache_invalidate(mapping, n*sizeof(*words));
     // The function pointer enters only our validated emitted block.
     uint32_t (*fn)(void)=(uint32_t (*)(void))mapping;
     r.value=fn();munmap(mapping,page);r.status=r.value==42?0:5;
