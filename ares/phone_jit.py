@@ -83,7 +83,7 @@ def coordinator(s):
     static let appStore = URL(string: "https://apps.apple.com/app/wireguard/id1441195209")!
     static var isInstalled: Bool { false }
     static var actionTitle: String { "Open ARES JIT setup" }
-    static func open() { JITCoordinator.shared.showSetup = true }
+    @MainActor static func open() { JITCoordinator.shared.showSetup = true }
 }
 
 ''')
