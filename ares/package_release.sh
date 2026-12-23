@@ -2,7 +2,7 @@
 set -euo pipefail
 mkdir -p release
 # Keep the required JIT helper; remove the independent diagnostic memory extension.
-cp dist/Madeira.ipa release/Ares-Full-1.1.1.ipa
+cp dist/Madeira.ipa release/Ares-Full-1.1.2.ipa
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 unzip -q dist/Madeira.ipa -d "$work"
@@ -12,19 +12,19 @@ test -d "$app/PlugIns/MadeiraJITHelper.appex"
 find "$app/PlugIns" -mindepth 1 -maxdepth 1 ! -name 'MadeiraJITHelper.appex' -exec rm -rf {} +
 rm -rf "$app/Extensions" "$app/Watch" "$app/AppClips"
 codesign --force --sign - --entitlements app/Madeira/Madeira.entitlements "$app"
-(cd "$work" && /usr/bin/zip -qry "$OLDPWD/release/Ares-1.1.1.ipa" Payload)
-python3 tools/build/runtime-components.py ipa release/Ares-1.1.1.ipa
+(cd "$work" && /usr/bin/zip -qry "$OLDPWD/release/Ares-1.1.2.ipa" Payload)
+python3 tools/build/runtime-components.py ipa release/Ares-1.1.2.ipa
 python3 - <<'PY'
 import zipfile, plistlib
-for filename, standard in [('release/Ares-1.1.1.ipa',True),('release/Ares-Full-1.1.1.ipa',False)]:
+for filename, standard in [('release/Ares-1.1.2.ipa',True),('release/Ares-Full-1.1.2.ipa',False)]:
     with zipfile.ZipFile(filename) as z:
         assert z.testzip() is None
         info=plistlib.loads(z.read("Payload/Madeira.app/Info.plist"))
         assert info['CFBundleIdentifier']=='io.v0idsys.play'
         assert info['CFBundleDisplayName']=='ARES'
-        assert info['CFBundleShortVersionString']=='1.1.1'
+        assert info['CFBundleShortVersionString']=='1.1.2'
         assert info['CFBundleSupportedPlatforms']==['iPhoneOS']
-        assert 'stikdebug' in info['LSApplicationQueriesSchemes']
+        assert {'stikdebug', 'stikmobile'} <= set(info['LSApplicationQueriesSchemes'])
         assert info['CFBundleExecutable']=='Madeira'
         with z.open('Payload/Madeira.app/Madeira') as f:
             assert f.read(8)==bytes.fromhex('cffaedfe0c000001'), 'Not thin ARM64 iOS'

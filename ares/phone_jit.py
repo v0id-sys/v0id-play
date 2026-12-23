@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Use the ARES WireGuard route with the built-in helper or opt-in StikDebug."""
+"""Use the ARES WireGuard route with the built-in helper or opt-in Stik Mobile / StikDebug."""
 from pathlib import Path
 import sys
 root=Path(sys.argv[1]).resolve()
@@ -48,11 +48,40 @@ enum LoopbackProbe {
     return s
 edit('JITNetwork.swift',network)
 edit('JITPairing.swift',lambda s:replace(s,'static let hostName = "Madeira"','static let hostName = "ARES"'))
-def coordinator(s):
-    s=section(s,'        method = UserDefaults.standard.string(forKey: "madeiraJITMethod")','    func refreshPairingStatus()', '''        method = UserDefaults.standard.string(forKey: "madeiraJITMethod") == JITMethod.stikDebug.rawValue ? .stikDebug : .builtIn
+def external(s):
+    # The availability check and the launch use the same explicitly selected scheme.
+    s=section(s, '    /// Check whether StikDebug is installed.', '        guard let bundleID = Bundle.main.bundleIdentifier,', """
+    static func canOpen(_ scheme: String) -> Bool {
+        guard ["stikmobile", "stikdebug"].contains(scheme),
+              let url = URL(string: scheme + "://enable-jit") else { return false }
+        return UIApplication.shared.canOpenURL(url)
     }
 
-    var resolvedMethod: JITMethod { method == .stikDebug ? .stikDebug : .builtIn }
+    static var isAvailable: Bool { canOpen("stikdebug") }
+
+    static func enableJIT(scheme: String = "stikdebug", completion: @escaping (Result<Void, Error>) -> Void) {
+        guard ["stikmobile", "stikdebug"].contains(scheme) else {
+            completion(.failure(RequestError.invalidRequest))
+            return
+        }
+""")
+    s=replace(s,'components.scheme = "stikdebug"','components.scheme = scheme')
+    s=s.replace("StikDebug is not installed. Install it, or configure Built-in StikJIT.", "Could not open the selected debugger. Check its installation.")
+    s=s.replace("StikDebug did not attach to Madeira within 90 seconds. Check its pairing file and LocalDevVPN, then try again.", "The selected debugger did not attach to ARES in 90 seconds. Check its pairing, VPN and confirmation prompt.")
+    s=s.replace("Opening StikDebug to enable JIT...", "Opening the selected debugger…").replace("Failed to open StikDebug. Is it installed?", "Could not open the selected debugger.")
+    s=s.replace("Madeira could not create the StikDebug request.", "ARES could not create the debugger request.")
+    return s
+edit("StikJITHelper.swift",external)
+
+def coordinator(s):
+    s=replace(s,"    case stikDebug\n", "    case stikDebug\n    case stikMobile\n")
+    s=replace(s,'        case .stikDebug: return "StikDebug"','        case .stikMobile: return "Stik Mobile"\n        case .stikDebug: return "StikDebug"')
+
+    s=section(s,'        method = UserDefaults.standard.string(forKey: "madeiraJITMethod")','    func refreshPairingStatus()', '''        let saved = UserDefaults.standard.string(forKey: "madeiraJITMethod").flatMap(JITMethod.init(rawValue:))
+        method = saved == .stikMobile ? .stikMobile : (saved == .stikDebug ? .stikDebug : .builtIn)
+    }
+
+    var resolvedMethod: JITMethod { method == .automatic ? .builtIn : method }
 
     var automaticDescription: String { "ARES automatically uses its built-in debugger." }
 
@@ -67,7 +96,7 @@ def coordinator(s):
     private func ensureLoopback(then proceed: @escaping (Bool) -> Void, stopped: @escaping (String) -> Void) {
         // The selected external app manages its own network and pairing.
         // Preserve the local responder but do not pass it pairing credentials.
-        if resolvedMethod == .stikDebug {
+        if resolvedMethod != .builtIn {
             let local = AresLoopback.shared
             guard local.start() else { stopped(local.status); return }
             proceed(false)
@@ -89,7 +118,16 @@ def coordinator(s):
     func connectWithShortcut() { showSetup = true }
 
 ''')
-    # Keep upstream's StikDebug handoff. Never silently change methods.
+    # Never silently change the user's debugger selection.
+    s=replace(s, '        case .stikDebug:\n            guard StikJITHelper.isAvailable else {', """        case .stikDebug, .stikMobile:
+            let mobile = resolvedMethod == .stikMobile
+            let scheme = mobile ? "stikmobile" : "stikdebug"
+            let app = resolvedMethod.title
+            guard StikJITHelper.canOpen(scheme) else {""")
+    s=replace(s,'L("StikDebug is not installed. Install it or choose Built-in StikJIT.")','mobile ? "Install Stik Mobile 3.4.0 build 2 or later as a standalone app, then try again." : "Install StikDebug or choose Stik Mobile."')
+    s=replace(s,'L("Waiting for StikDebug…")','"Waiting for " + app + "…"')
+    s=replace(s,'L("StikDebug is attached.")','app + " is attached."')
+    s=replace(s,'StikJITHelper.enableJIT {','StikJITHelper.enableJIT(scheme: scheme) {')
     s=replace(s,'Pair this device or import its pairing file to finish Built-in StikJIT setup.', 'Pair this iPhone in ARES to finish JIT setup.')
     s=section(s,'        ensureLoopback(then: { [weak self] restoreOnFailure in', '    private var lastLoopbackFailure:', """
         busy = true
@@ -155,10 +193,14 @@ def coordinator(s):
     s=section(s,'                Section {\n                    Picker("Method"','                if coordinator.busy {','''                Section {
                     Picker("Debugger", selection: $coordinator.method) {
                         Text("Built-in").tag(JITMethod.builtIn)
+                        Text("Stik Mobile").tag(JITMethod.stikMobile)
                         Text("StikDebug").tag(JITMethod.stikDebug)
                     }
                     .disabled(coordinator.busy)
-                    if coordinator.resolvedMethod == .stikDebug {
+                    if coordinator.resolvedMethod == .stikMobile {
+                        Text("Enable JIT opens Stik Mobile. Confirm the ARES request there. Requires Stik Mobile build 2 or later.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if coordinator.resolvedMethod == .stikDebug {
                         Text("Enable JIT opens StikDebug with the bundled ARES script. StikDebug uses its own pairing.")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {
@@ -190,7 +232,7 @@ def coordinator(s):
 ''')
     for a,b in [('Connect LocalDevVPN','Connect ARES-Loopback in WireGuard'),('LocalDevVPN is connected','ARES-Loopback is connected'),('Madeira\'s JIT','ARES\'s JIT'),('Madeira\'s pairing','ARES\'s pairing'),('Madeira couldn\'t','ARES couldn\'t'),('Paired in Madeira','Paired in ARES'),('Reinstall Madeira','Reinstall ARES')]:
         s=s.replace(a,b)
-    s=replace(s,"ARES couldn't reach this device. Connect ARES-Loopback in WireGuard, then try again.", 'The JIT helper could not reach the iPhone service. Check the VPN route or select StikDebug.')
+    s=replace(s,"ARES couldn't reach this device. Connect ARES-Loopback in WireGuard, then try again.", 'The JIT helper could not reach the iPhone service. Check the VPN route or choose Stik Mobile under Debugger.')
     return s
 edit('JITSetup.swift',coordinator)
 def onboarding(s):
@@ -234,6 +276,7 @@ def app(s):
     return replace(s,'if JITNetworkShortcut.shared.handle(url) || GameSetupInbox.shared.handle(url) { return }','if GameSetupInbox.shared.handle(url) { return }')
 edit('MadeiraApp.swift',app)
 def info(s):
+    s=replace(s,'<string>stikdebug</string>','<string>stikdebug</string>\n\t\t<string>stikmobile</string>')
     for scheme in ['stikjit','localdevvpn']:
         s=s.replace('\t\t<string>'+scheme+'</string>\n','')
     return s

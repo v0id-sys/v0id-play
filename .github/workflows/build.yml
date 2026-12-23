@@ -308,6 +308,6 @@ jobs:
         run: |
           cd release
           sha256sum -c SHA256SUMS.txt
-          gh release create "ares-loopback-111-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" * --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title "ARES 1.1.1 • WireGuard test ${GITHUB_RUN_NUMBER}" \
-            --notes "Device test for ARES-Loopback. The built-in helper now uses the VPN route without a separate lockdownd port check. To use the original StikDebug app, select it under JIT setup → Debugger and tap Enable JIT. Existing device pairing and signing requirements apply. Use Ares-1.1.1.ipa for the standard build. Same bundle identifier as 1.1.0. On-device verification pending. Includes modified source and relink materials."
+          gh release create "ares-mobile-112-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" * --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "ARES 1.1.2 • Stik Mobile support • build ${GITHUB_RUN_NUMBER}" \
+            --notes "Select Stik Mobile under JIT setup → Debugger. Requires the standalone Stik Mobile 3.4.0 build 2 or later with its own pairing. Keep ARES-Loopback active. StikDebug and the built-in helper remain available as separate choices. Use Ares-1.1.2.ipa for the standard build. Same bundle ID as 1.1.1. Device testing pending. Includes modified source and relink materials."

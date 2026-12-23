@@ -21,7 +21,7 @@ if "--fixture" not in sys.argv and subprocess.check_output(["git","-C",str(ROOT)
 base="app/Madeira/"
 project="app/Madeira.xcodeproj/project.pbxproj"
 change(project,"MADEIRA_BUNDLE_IDENTIFIER = com.willfaust.madeora;","MADEIRA_BUNDLE_IDENTIFIER = io.v0idsys.play;",2)
-change(project,"MARKETING_VERSION = 0.2.0;","MARKETING_VERSION = 1.1.1;",4)
+change(project,"MARKETING_VERSION = 0.2.0;","MARKETING_VERSION = 1.1.2;",4)
 change(base+"Info.plist","<key>CFBundleDisplayName</key>\n\t<string>Madeira</string>","<key>CFBundleDisplayName</key>\n\t<string>ARES</string>")
 change(base+"Info.plist","<string>Madeira uses the local network","<string>ARES uses the local network")
 change(base+"Info.plist","<key>MadeiraSigningAccountVersion</key>\n\t<integer>1</integer>","")
